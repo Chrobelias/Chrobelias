@@ -93,6 +93,7 @@ def generate_smt2(args, filename, is_sat):
     lines.append("  )))")
     lines.append("")
     lines.append("(check-sat)")
+    lines.append("(get-model)")
 
     with open(filename, "w") as f:
         f.write("\n".join(lines) + "\n")

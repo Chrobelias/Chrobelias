@@ -1485,10 +1485,6 @@ let substitute_vigorous_constraint varname coeff (tau_poly, tau_const) = functio
   | t -> t
 ;;
 
-(* The pivot equality [coeff * x + tau = rhs] as it was when [x] was
-   eliminated, so that solving for [x] afterwards gives
-   [x = (rhs - tau) / coeff]. [tau] is the rest of the equation and may still
-   mention variables eliminated later, hence pivots are recovered backwards. *)
 type pivot =
   { var : string
   ; coeff : Z.t
@@ -1496,10 +1492,6 @@ type pivot =
   ; rhs : Z.t
   }
 
-(* What GaussQE did on one non-deterministic branch: the pivots in elimination
-   order, the slack values it guessed (= [subst] of [eliminate_all]), the
-   residues it guessed for the variables that occur only in [Div] atoms
-   (= [env] of the branch loop), and the disjunct that is left. *)
 type witness =
   { pivots : pivot list
   ; slacks : (string, Z.t) Map.t
@@ -1507,8 +1499,6 @@ type witness =
   ; conj : t list
   }
 
-(* The fifth component is the pivot that was used. An atom without an equation
-   in the system has nothing to solve for, so no pivot is recorded for it. *)
 let eliminate_one_var conj varname subst p l =
   let open NondeterministicMonad in
   let eqs = List.filter_map (find_var_and_coeff varname) conj in
@@ -1516,8 +1506,6 @@ let eliminate_one_var conj varname subst p l =
   | [] -> return (conj, subst, p, l, None)
   | eqs ->
     let* coeff, tau, const = List.to_seq eqs in
-    (* Captured here, before the pivot constraint multiplies, substitutes and
-       divides the system below. The elimination variables are [Var]s only. *)
     let pivot = { var = name varname; coeff; tau; rhs = const } in
     let p = l in
     let l = coeff in
@@ -1570,8 +1558,6 @@ let subst_ir subst (ir : t) : t =
    memory, so such an atom is read as not ground instead. *)
 let max_eval_exponent = 4096
 
-(* The value of [poly] under [subst], or [None] when some atom of [poly] has
-   no value in [subst], i.e. when the polynomial is not ground. *)
 let eval_polynom (subst : (string, Z.t) Map.t) (poly : polynom) : Z.t option =
   let leaf = function
     | Var key -> Map.find subst key
@@ -1593,19 +1579,12 @@ let eval_polynom (subst : (string, Z.t) Map.t) (poly : polynom) : Z.t option =
          | Some value -> Some Z.(acc + (data * value))))
 ;;
 
-(* Decide [ir] on the values of [subst] without going through [simpl], whose
-   congruence cases do not cover every ground shape. [None] means the formula
-   is not ground -- some atom still mentions a variable [subst] does not bind,
-   or something that is not arithmetic -- and is never a guess. A [Div] by
-   zero reads as the equality [poly = c], the convention [simpl] uses for a
-   congruence with an empty polynomial. *)
 let rec eval_ground (subst : (string, Z.t) Map.t) (ir : t) : bool option =
   match ir with
   | True -> Some true
   | Lnot ir -> Option.map (fun b -> not b) (eval_ground subst ir)
   | Land irs -> eval_ground_system subst irs
   | Lor irs ->
-    (* [Some true] as soon as one arm holds, [Some false] only when all fail. *)
     let rec loop unknown = function
       | [] -> if unknown then None else Some false
       | ir :: tl ->
@@ -1717,8 +1696,6 @@ let eliminate_linear_atoms_witnesses (conjs : t list) (elim_vars : atom list)
   return { pivots; slacks = subst; residues = env; conj }
 ;;
 
-(* The branches on their own; the projection of
-   [eliminate_linear_atoms_witnesses] onto its [conj] component. *)
 let eliminate_linear_atoms_branches (conjs : t list) (elim_vars : atom list) =
   Seq.map (fun (w : witness) -> w.conj) (eliminate_linear_atoms_witnesses conjs elim_vars)
 ;;
@@ -1808,11 +1785,6 @@ let eliminate_existence_quantifier : t -> t =
   fun ir -> branches_to_formula (eliminate_existence_quantifier_branches ir)
 ;;
 
-(* The fold of [branches_to_formula], keeping the witness of every disjunct:
-   the [witness list] is index-aligned with the disjuncts of the formula, and
-   each witness carries the simplified branch as its [conj] so that a caller can
-   re-test it against a model. Written out rather than shared with
-   [branches_to_formula] so that the latter stays exactly as it was. *)
 let branches_to_formula_with_witnesses (branches : witness Seq.t) : t * witness list =
   let rec loop acc ws branches =
     match branches () with
@@ -1826,13 +1798,10 @@ let branches_to_formula_with_witnesses (branches : witness Seq.t) : t * witness 
   loop [] [] branches
 ;;
 
-(* The same as [eliminate_existence_quantifier], but driven by a bare
-   conjunction and an explicit atom list instead of an [Exists] node. *)
 let eliminate_linear_atoms (conjs : t list) (atoms : atom list) : t =
   branches_to_formula (eliminate_linear_atoms_branches conjs atoms)
 ;;
 
-(* [eliminate_linear_atoms] with the witnesses of the surviving disjuncts. *)
 let eliminate_linear_atoms_with_witnesses (conjs : t list) (atoms : atom list)
   : t * witness list
   =
@@ -1891,12 +1860,6 @@ let eliminate_free_vars (ir : t) =
 
 let simpl_free_vars ir = eliminate_free_vars (simpl_quantifiers ir)
 
-(* [simpl_quantifiers] with witnesses. The recursion down [Land], [Lor],
-   [Lnot] and nested [Exists] can open any number of elimination sites, each
-   with a witness list of its own, so a single witness list is only well
-   defined when the top-level dispatch below is the one site -- the shape
-   [simpl_quantifiers] elaborates with a single [eliminate_existence_quantifier]
-   call. Otherwise the formula alone is returned, with no witnesses. *)
 let simpl_quantifiers_with_witnesses (ir : t) : t * witness list =
   match ir with
   | Exists (atoms, x) ->
@@ -1912,15 +1875,12 @@ let simpl_quantifiers_with_witnesses (ir : t) : t * witness list =
   | _ -> simpl_quantifiers ir, []
 ;;
 
-(* [simpl_free_vars] with witnesses, under the same single-site restriction:
-   [eliminate_free_vars] recurses through [Lor] and [Land], and the [Land]
-   case is one site only when [linear_fv] of the whole conjunction is
-   non-empty; with no free linear variable no conjunct has a site either. *)
-let simpl_free_vars_with_witnesses (ir : t) : t * witness list =
+let rec simpl_free_vars_with_witnesses (ir : t) : t * witness list =
   match simpl_quantifiers ir with
+  | Lor xs ->
+    let ys = List.map simpl_free_vars_with_witnesses xs in
+    lor_ (List.map fst ys), List.concat_map snd ys
   | Land conjs as ir ->
-    (* [linear_fv (land_ conjs)], not [linear_fv ir]: [land_] drops the trivial
-       conjuncts and this is the conjunction [eliminate_free_vars] measures. *)
     begin match linear_fv (land_ conjs) with
     | [] -> eliminate_free_vars ir, []
     | atoms -> eliminate_linear_atoms_with_witnesses conjs atoms
