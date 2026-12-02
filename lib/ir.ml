@@ -777,7 +777,8 @@ let simpl ir =
     | Rel (Leq, term, c) when Map.length term = 0 && Z.(c >= zero) -> true_
     | Rel (Leq, term, c) when Map.length term = 0 && Z.(c < zero) -> false_
     | Rel (Div m, term, c) when Map.for_all ~f:(fun v -> Z.(equal v zero)) term ->
-      if Z.(equal m zero) then of_bool Z.(equal c zero)
+      if Z.(equal m zero)
+      then of_bool Z.(equal c zero)
       else of_bool Z.(equal (Z.rem c m) zero)
     | Rel (Eq, term, c) when Map.length term = 1 ->
       let _, coeff = Map.min_elt_exn term in
@@ -1459,9 +1460,7 @@ let divide_system_by_int d (conj : t list) : t list =
   then conj
   else (
     let divided = List.map (divide_constraint_by_int d) conj in
-    if List.for_all Option.is_some divided
-    then List.filter_map Fun.id divided
-    else conj)
+    if List.for_all Option.is_some divided then List.filter_map Fun.id divided else conj)
 ;;
 
 let substitute_vigorous_constraint varname coeff (tau_poly, tau_const) = function
@@ -1622,8 +1621,17 @@ and eval_ground_system (subst : (string, Z.t) Map.t) (conj : t list) : bool opti
   loop false conj
 ;;
 
+let is_gauss_system conjs =
+  List.for_all
+    (function
+      | Rel (Div _, _, _) -> false
+      | Rel _ | True -> true
+      | _ -> false)
+    conjs
+;;
+
 (* Every branch carries the record of the eliminations that produced it. *)
-let eliminate_linear_atoms_witnesses (conjs : t list) (elim_vars : atom list)
+let eliminate_flat_system_witnesses (conjs : t list) (elim_vars : atom list)
   : witness Seq.t
   =
   let open NondeterministicMonad in
@@ -1696,6 +1704,14 @@ let eliminate_linear_atoms_witnesses (conjs : t list) (elim_vars : atom list)
   return { pivots; slacks = subst; residues = env; conj }
 ;;
 
+let eliminate_linear_atoms_witnesses (conjs : t list) (elim_vars : atom list)
+  : witness Seq.t
+  =
+  if is_gauss_system conjs
+  then eliminate_flat_system_witnesses conjs elim_vars
+  else Seq.return { pivots = []; slacks = Map.empty; residues = Map.empty; conj = conjs }
+;;
+
 let eliminate_linear_atoms_branches (conjs : t list) (elim_vars : atom list) =
   Seq.map (fun (w : witness) -> w.conj) (eliminate_linear_atoms_witnesses conjs elim_vars)
 ;;
@@ -1711,8 +1727,9 @@ let eliminate_existence_quantifier_branches (ir : t) =
   match ir with
   | Exists (elim_vars, body) ->
     (match conjuncts_of body with
-     | Some conjs -> eliminate_linear_atoms_branches conjs elim_vars
-     | None -> Seq.return [ ir ])
+     | Some conjs when is_gauss_system conjs ->
+       eliminate_linear_atoms_branches conjs elim_vars
+     | Some _ | None -> Seq.return [ ir ])
   | _ -> Seq.return [ ir ]
 ;;
 
@@ -1818,11 +1835,10 @@ let simpl_quantifiers ir =
       then exists atoms (aux x)
       else
         begin match conjuncts_of x with
-        | None ->
-          exists atoms (aux x)
-        | Some _ ->
+        | Some conjs when is_gauss_system conjs ->
           let dnf = eliminate_existence_quantifier (Exists (elim_atoms, x)) in
           if keep_atoms = [] then dnf else exists keep_atoms dnf
+        | None | Some _ -> exists atoms (aux x)
         end
     | Lnot x -> lnot (aux x)
     | Land x -> land_ (List.map aux x)
@@ -1843,8 +1859,9 @@ let eliminate_free_vars (ir : t) =
     | Lor xs -> lor_ (List.map aux xs)
     | Land conjs ->
       begin match linear_fv (land_ conjs) with
-      | [] -> land_ (List.map aux conjs)
-      | atoms -> eliminate_linear_atoms conjs atoms
+      (* | [] -> land_ (List.map aux conjs) *)
+      | atoms when is_gauss_system conjs -> eliminate_linear_atoms conjs atoms
+      | _ -> ir
       end
     | Rel (_, _, _) as r ->
       begin match linear_fv r with
@@ -1867,10 +1884,10 @@ let simpl_quantifiers_with_witnesses (ir : t) : t * witness list =
     let elim_atoms = List.filter (fun a -> List.mem a lin) atoms in
     let keep_atoms = List.filter (fun a -> List.mem a nonlin) atoms in
     begin match elim_atoms, conjuncts_of x with
-    | [], _ | _, None -> simpl_quantifiers ir, []
-    | _ :: _, Some conjs ->
+    | _ :: _, Some conjs when is_gauss_system conjs ->
       let ir, ws = eliminate_linear_atoms_with_witnesses conjs elim_atoms in
       (if keep_atoms = [] then ir else exists keep_atoms ir), ws
+    | [], _ | _, None | _, Some _ -> simpl_quantifiers ir, []
     end
   | _ -> simpl_quantifiers ir, []
 ;;
@@ -1883,7 +1900,9 @@ let rec simpl_free_vars_with_witnesses (ir : t) : t * witness list =
   | Land conjs as ir ->
     begin match linear_fv (land_ conjs) with
     | [] -> eliminate_free_vars ir, []
-    | atoms -> eliminate_linear_atoms_with_witnesses conjs atoms
+    | atoms when is_gauss_system conjs ->
+      eliminate_linear_atoms_with_witnesses conjs atoms
+    | _ -> ir, []
     end
   | Rel (_, _, _) as r ->
     begin match linear_fv r with
@@ -2086,6 +2105,50 @@ let%test_module "gaussqe (IR)" =
       Format.printf "%a@." pp (simpl_quantifiers ir);
       [%expect
         {| ((1pow2(x1) + 1pow2(x2) = 12) | (1pow2(x1) + 1pow2(x2) <= 12) | (1pow2(x1) + 1pow2(x2) <= 12) | (-1pow2(x1) + -1pow2(x2) <= -12)) |}]
+    ;;
+
+    let%expect_test "a conjunction with a disjunct is not a gauss system" =
+      let conjs =
+        [ Rel (Eq, poly [ Var "x", 2; Var "y", -1 ], Z.of_int 3)
+        ; lor_
+            [ Rel (Eq, poly [ Var "x", 1 ], Z.of_int 0)
+            ; Rel (Leq, poly [ Pow2 "z", 1 ], Z.of_int 1)
+            ]
+        ]
+      in
+      let ir, ws = eliminate_linear_atoms_with_witnesses conjs [ Var "x" ] in
+      Format.printf "%a@.witnesses=%d@." pp ir (List.length ws);
+      List.iter
+        (fun (w : witness) ->
+           Format.printf
+             "pivots=%d slacks=%d residues=%d conj=%d@."
+             (List.length w.pivots)
+             (Map.length w.slacks)
+             (Map.length w.residues)
+             (List.length w.conj))
+        ws;
+      [%expect
+        {|
+        ((2x + -1y = 3) & ((1x = 0) | (1pow2(z) <= 1)))
+        witnesses=1
+        pivots=0 slacks=0 residues=0 conj=1
+        |}]
+    ;;
+
+    let%expect_test "a non-system under a binder keeps the binder" =
+      let ir =
+        exists
+          [ Var "x" ]
+          (land_
+             [ Rel (Eq, poly [ Var "x", 1; Var "y", 1 ], Z.of_int 2)
+             ; lor_
+                 [ Rel (Eq, poly [ Var "x", 1 ], Z.of_int 0)
+                 ; Rel (Eq, poly [ Var "y", 1 ], Z.of_int 2)
+                 ]
+             ])
+      in
+      Format.printf "%a@." pp (simpl_quantifiers ir);
+      [%expect {| (exists (x) ((1x + 1y = 2) & ((1x = 0) | (1y = 2)))) |}]
     ;;
 
     let%expect_test "eval_ground" =

@@ -738,12 +738,7 @@ let rec check_sat ?(verbose = false) (tys : Model.tys) ast : rez =
         | Lib.Ir.True ->
           (match recover_model_opt Map.empty witnesses with
            | None -> sat "simpl" ast ~env:e
-           | Some model ->
-             sat
-               "simpl"
-               ast
-               ~env:e
-               ~get_model:(fun _ -> Result.Ok model))
+           | Some model -> sat "simpl" ast ~env:e ~get_model:(fun _ -> Result.Ok model))
         | Lnot True -> unsat "simpl" ast
         | _ ->
           if config.dump_simpl then Format.printf "%a\n%!" Ir.pp_smtlib2 ir;
