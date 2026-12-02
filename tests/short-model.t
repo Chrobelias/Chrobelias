@@ -173,3 +173,38 @@ Strings are measured the same way, in characters.
      (define-fun s () String
       "000000000000")
   )
+
+Pieces around a str.at site keep their pinned lengths:
+
+  $ cat > at.smt2 <<-EOF
+  > (set-logic QF_SLIA)
+  > (declare-fun s () String)
+  > (assert (str.in_re s (re.+ (re.range "0" "9"))))
+  > (assert (= (str.len s) 12))
+  > (assert (= (str.at s 0) "1"))
+  > (assert (= (str.at s 3) "5"))
+  > (check-sat)
+  > (get-model)
+  > EOF
+  $ CHRO_NO_PARALLEL=1 Chro --check-model at.smt2
+  sat (nfa)
+  (
+     (define-fun s () String
+      "100500000000")
+  )
+
+  $ cat > at-letters.smt2 <<-EOF
+  > (set-logic QF_SLIA)
+  > (declare-fun s () String)
+  > (assert (str.in_re s (re.+ (re.range "a" "z"))))
+  > (assert (= (str.len s) 12))
+  > (assert (= (str.at s 0) "b"))
+  > (check-sat)
+  > (get-model)
+  > EOF
+  $ CHRO_NO_PARALLEL=1 Chro --check-model at-letters.smt2
+  sat (presimpl int)
+  (
+     (define-fun s () String
+      "baaaaaaaaaaa")
+  )

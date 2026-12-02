@@ -78,6 +78,33 @@ let rec fold_until_sat f acc seq =
 
 let construct_model (tys : Model.tys) env model regexes =
   let module NfaS = Nfa.String in
+  (* A string variable bound to the integer [c] is a digit string: with its
+     length [strlen<v>] known, it is [c] padded by leading zeros to that length.
+     [SimplII.subst_term] turns the integer binding into [str.from_int c], so a
+     part "000" of [(str.++ t "1" u)] would become "0". It takes a string
+     binding first, so we add the padded string as soon as the value and the
+     length are constants. *)
+  let bind_padded_digits env =
+    Env.fold env ~init:env ~f:(fun ~key ~data acc ->
+      match data, Env.lookup_int ("strlen" ^ key) env with
+      | Ast.TT (Ast.I, Ast.Eia.Const c), Some (Ast.Eia.Const n)
+        when Z.(geq c zero)
+             && Option.is_none (Env.lookup_string key env)
+             && Z.fits_int n
+             && Z.to_int n <= Config.huge_path () ->
+        let digits = Z.to_string c in
+        let n = Z.to_int n in
+        if n = 0 && Z.equal c Z.zero
+        then Env.extend_string_exn acc key (Ast.Eia.Str_const "")
+        else if n > String.length digits
+        then
+          Env.extend_string_exn
+            acc
+            key
+            (Ast.Eia.Str_const (String.make (n - String.length digits) '0' ^ digits))
+        else acc
+      | _ -> acc)
+  in
   let join_int_model prefix m =
     let open Ast in
     Debug.trace "Model" "Prefix %a\n%!" (Env.pp ~title:"prefix") prefix;
@@ -123,6 +150,7 @@ let construct_model (tys : Model.tys) env model regexes =
          | None -> None)
     in
     let rec saturate env =
+      let env = bind_padded_digits env in
       let env' : Env.t =
         Env.fold
           env
@@ -152,12 +180,12 @@ let construct_model (tys : Model.tys) env model regexes =
     let prefix =
       Set.fold unknown_vars ~init:prefix ~f:(fun acc var ->
         Env.extend_int_exn acc var (Eia.const Z.zero))
+      |> bind_padded_digits
     in
     Env.fold prefix ~init:m ~f:(fun ~key ~data:_ acc ->
       match seek prefix key with
       | Some value -> Map.set acc ~key ~data:value
       | None -> acc)
-    |> Map.filter_keys ~f:(Fun.negate is_internal)
   in
   let prefix = "strlen" in
   let strlenvar var = prefix ^ var in
@@ -252,6 +280,46 @@ let construct_model (tys : Model.tys) env model regexes =
         Some (key, result))
     |> Map.of_alist_exn
   in
+  let model =
+    Env.fold env ~init:model ~f:(fun ~key ~data:_ acc ->
+      match String.starts_with ~prefix key, Env.lookup_int key env with
+      | true, Some t ->
+        (match SimplII.subst_term env t with
+         | Ast.Eia.Const n when Z.fits_int n ->
+           let n = Z.to_int n in
+           let v =
+             String.sub
+               key
+               (String.length prefix)
+               (String.length key - String.length prefix)
+           in
+           (match Map.find acc v with
+            | Some (`Int d) ->
+              let s = Z.to_string d in
+              let s =
+                if n > String.length s
+                then String.make (n - String.length s) '0' ^ s
+                else s
+              in
+              Map.set acc ~key:v ~data:(`Str s)
+            | None when Env.is_absent_key v env ->
+              let path =
+                match Map.find regexes v with
+                | Some re ->
+                  let module L = Nfa.Str (Nfa.Base10) in
+                  NfaS.filter_map re (fun (l, d) ->
+                    if L.is_end_char (L.get l 0) then None else Some (l, d))
+                  |> NfaS.path_of_len2 ~var:0 ~len:n
+                | None -> Some (List.init n (fun _ -> '0'))
+              in
+              (match path with
+               | Some p ->
+                 Map.set acc ~key:v ~data:(`Str (List.to_seq p |> String.of_seq))
+               | None -> acc)
+            | _ -> acc)
+         | _ -> acc)
+      | _ -> acc)
+  in
   let string_model =
     Map.fold
       ~init:(model |> join_int_model env |> dearithmetize)
@@ -290,6 +358,7 @@ let construct_model (tys : Model.tys) env model regexes =
           | `Int | `Bool -> Env.extend_int_exn env key (Ast.Eia.Const Z.zero))
         else env)
       tys
+    |> bind_padded_digits
   in
   let resolve_from_env key =
     let open Ast in
