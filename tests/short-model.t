@@ -174,7 +174,7 @@ Strings are measured the same way, in characters.
       "000000000000")
   )
 
-Pieces around a str.at site keep their pinned lengths:
+Parts around str.at keep their lengths:
 
   $ cat > at.smt2 <<-EOF
   > (set-logic QF_SLIA)

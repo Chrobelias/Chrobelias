@@ -78,12 +78,6 @@ let rec fold_until_sat f acc seq =
 
 let construct_model (tys : Model.tys) env model regexes =
   let module NfaS = Nfa.String in
-  (* A string variable bound to the integer [c] is a digit string: with its
-     length [strlen<v>] known, it is [c] padded by leading zeros to that length.
-     [SimplII.subst_term] turns the integer binding into [str.from_int c], so a
-     part "000" of [(str.++ t "1" u)] would become "0". It takes a string
-     binding first, so we add the padded string as soon as the value and the
-     length are constants. *)
   let bind_padded_digits env =
     Env.fold env ~init:env ~f:(fun ~key ~data acc ->
       match data, Env.lookup_int ("strlen" ^ key) env with

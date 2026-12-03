@@ -1,6 +1,4 @@
-A digit-string part whose value is known as an integer must keep its leading
-zeros inside a concatenation: |t| = 3 and str.to_int(t) = 0 make t = "000",
-so s = t·"1"·u is "00010000", not "010000".
+Digit parts keep leading zeros:
 
   $ cat > part.smt2 <<-EOF
   > (set-logic QF_SLIA)
@@ -26,8 +24,7 @@ so s = t·"1"·u is "00010000", not "010000".
       "0000")
   )
 
-The same for a part introduced by splitting at str.at and left free: its
-default value 0 stands for eleven zeros, so |s| = 12.
+A free part after str.at:
 
   $ cat > at.smt2 <<-EOF
   > (set-logic QF_SLIA)
@@ -45,8 +42,7 @@ default value 0 stands for eleven zeros, so |s| = 12.
       "100000000000")
   )
 
-A part whose length is zero is empty whatever integer it is bound to, and a
-part left free gets a value of its length, so s is still in the model:
+A part of length 0 is empty:
 
   $ cat > empty-part.smt2 <<-EOF
   > (set-logic QF_SLIA)
@@ -68,8 +64,7 @@ part left free gets a value of its length, so s is still in the model:
       5)
   )
 
-A part whose integer value is only known after substitution is padded before
-the concatenation is built:
+A value known only after substitution:
 
   $ cat > late-value.smt2 <<-EOF
   > (set-logic QF_SLIA)
@@ -89,4 +84,22 @@ the concatenation is built:
       "000007")
      (define-fun y () Int
       7)
+  )
+
+"Any character" labels give '0', not a NUL byte:
+
+  $ cat > any-char.smt2 <<-EOF
+  > (set-logic QF_SLIA)
+  > (declare-fun s () String)
+  > (assert (str.contains s "ab"))
+  > (assert (>= (str.len s) 5))
+  > (assert (= (str.at s 0) "z"))
+  > (check-sat)
+  > (get-model)
+  > EOF
+  $ Chro --check-model any-char.smt2
+  sat (under int)
+  (
+     (define-fun s () String
+      "zab00")
   )
