@@ -94,7 +94,7 @@ let construct_model (tys : Model.tys) env model regexes =
              && Z.to_int n <= Config.huge_path () ->
         let digits = Z.to_string c in
         let n = Z.to_int n in
-        if n = 0 && Z.equal c Z.zero
+        if n = 0
         then Env.extend_string_exn acc key (Ast.Eia.Str_const "")
         else if n > String.length digits
         then
@@ -151,14 +151,21 @@ let construct_model (tys : Model.tys) env model regexes =
     in
     let rec saturate env =
       let env = bind_padded_digits env in
+      let ints =
+        Env.fold env ~init:env ~f:(fun ~key ~data acc ->
+          match data with
+          | TT (Ast.I, term) -> Env.extend_int_exn acc key (SimplII.subst_term env term)
+          | TT (Ast.S, _) -> acc)
+        |> bind_padded_digits
+      in
       let env' : Env.t =
         Env.fold
-          env
+          ints
           ~f:(fun ~key ~data acc ->
             begin match data with
-            | TT (Ast.I, term) -> Env.extend_int_exn acc key (SimplII.subst_term env term)
+            | TT (Ast.I, term) -> Env.extend_int_exn acc key term
             | TT (Ast.S, term) ->
-              Env.extend_string_exn acc key (SimplII.subst_term env term)
+              Env.extend_string_exn acc key (SimplII.subst_term ints term)
             end)
           ~init:Env.empty
       in
@@ -281,10 +288,14 @@ let construct_model (tys : Model.tys) env model regexes =
     |> Map.of_alist_exn
   in
   let model =
+    let rec eval t =
+      let t' = SimplII.subst_term env t in
+      if Ast.Eia.eq_term t t' then t' else eval t'
+    in
     Env.fold env ~init:model ~f:(fun ~key ~data:_ acc ->
       match String.starts_with ~prefix key, Env.lookup_int key env with
       | true, Some t ->
-        (match SimplII.subst_term env t with
+        (match eval t with
          | Ast.Eia.Const n when Z.fits_int n ->
            let n = Z.to_int n in
            let v =
@@ -308,8 +319,9 @@ let construct_model (tys : Model.tys) env model regexes =
                 | Some re ->
                   let module L = Nfa.Str (Nfa.Base10) in
                   NfaS.filter_map re (fun (l, d) ->
-                    if L.is_end_char (L.get l 0) then None else Some (l, d))
+                    if L.is_eos_at 0 l then None else Some (l, d))
                   |> NfaS.path_of_len2 ~var:0 ~len:n
+                  |> Option.map (List.map (fun c -> if c = L.u_null then '0' else c))
                 | None -> Some (List.init n (fun _ -> '0'))
               in
               (match path with
