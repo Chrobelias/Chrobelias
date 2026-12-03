@@ -44,3 +44,49 @@ default value 0 stands for eleven zeros, so |s| = 12.
      (define-fun s () String
       "100000000000")
   )
+
+A part whose length is zero is empty whatever integer it is bound to, and a
+part left free gets a value of its length, so s is still in the model:
+
+  $ cat > empty-part.smt2 <<-EOF
+  > (set-logic QF_SLIA)
+  > (declare-fun s () String)
+  > (declare-fun y () Int)
+  > (assert (= (str.len s) 9))
+  > (assert (= (str.at s 2) "1"))
+  > (assert (= (str.to_int (str.substr s 3 6)) y))
+  > (assert (= y 5))
+  > (check-sat)
+  > (get-model)
+  > EOF
+  $ Chro --check-model empty-part.smt2
+  sat (under int)
+  (
+     (define-fun s () String
+      " 01000005")
+     (define-fun y () Int
+      5)
+  )
+
+A part whose integer value is only known after substitution is padded before
+the concatenation is built:
+
+  $ cat > late-value.smt2 <<-EOF
+  > (set-logic QF_SLIA)
+  > (declare-fun s () String)
+  > (declare-fun y () Int)
+  > (assert (= (str.len s) 6))
+  > (assert (= (str.at s 2) "0"))
+  > (assert (= (str.to_int s) y))
+  > (assert (= y 7))
+  > (check-sat)
+  > (get-model)
+  > EOF
+  $ Chro --check-model late-value.smt2
+  sat (under int)
+  (
+     (define-fun s () String
+      "000007")
+     (define-fun y () Int
+      7)
+  )
