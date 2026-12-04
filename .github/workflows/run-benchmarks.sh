@@ -54,9 +54,15 @@ esac
 : "${RESULTS_DIR:=.}"
 mkdir -p "$RESULTS_DIR"
 # One logical CPU per physical core, so that no two runs share a physical core.
+ALLOWED=$(awk '/^Cpus_allowed_list/ {
+    n = split($2, r, ",")
+    for (i = 1; i <= n; i++) { k = split(r[i], b, "-"); for (c = b[1]; c <= b[k]; c++) print c }
+  }' /proc/self/status 2>/dev/null | tr '\n' ' ')
+[ -n "$ALLOWED" ] || ALLOWED=$(seq 0 $(($(nproc) - 1)) | tr '\n' ' ')
 PCPUS=$(lscpu -p=CPU,CORE,SOCKET 2>/dev/null | grep -v '^#' |
-  awk -F, '!seen[$3 "," $2]++ { print $1 }' | tr '\n' ' ')
-[ -n "$PCPUS" ] || PCPUS=$(seq 0 $(($(nproc) - 1)) | tr '\n' ' ')
+  awk -F, -v a="$ALLOWED" 'BEGIN { n = split(a, x, " "); for (i = 1; i <= n; i++) ok[x[i]] = 1 }
+    ok[$1] && !seen[$3 "," $2]++ { print $1 }' | tr '\n' ' ')
+[ -n "$PCPUS" ] || PCPUS=$ALLOWED
 NPHYS=$(wc -w <<<"$PCPUS")
 : "${JOBS:=$((NPHYS / (CORES_PER_RUN > 0 ? CORES_PER_RUN : 1)))}"
 [ "$JOBS" -ge 1 ] || JOBS=1
