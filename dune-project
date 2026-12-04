@@ -33,7 +33,10 @@
   ppx_variants_conv
   ppx_inline_test
   (smtml
-   (>= 0.30.0))
+   (and
+    (>= 0.30.0)
+    (< 0.31.0)))
+  z3
   ounit2
   ppx_expect
   mdx
