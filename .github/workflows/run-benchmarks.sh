@@ -94,14 +94,13 @@ run_one() {
   fi
   local t0 t1
   t0=$(date +%s.%N)
-  set -m
   (
     if [ "$MEM_PER_RUN" -gt 0 ] && ! [[ "$cmd" =~ $NO_VMEM_LIMIT ]]; then
       ulimit -v $((MEM_PER_RUN * 1024))
     fi
     local timecmd=()
     [ -x /usr/bin/time ] && timecmd=(/usr/bin/time -q -o "$tfile" -f '%U %S %M')
-    exec $pin "${timecmd[@]}" \
+    exec setsid $pin "${timecmd[@]}" \
       timeout -k 2 -s SIGINT "$timeout" "$cmd" "${xmx[@]}" "${flags[@]}" "$i"
   ) >"$tmp" 2>&1 &
   local pid=$!
@@ -109,7 +108,6 @@ run_one() {
   local res=$?
   t1=$(date +%s.%N)
   kill -9 -"$pid" 2>/dev/null
-  set +m
   local verdict stage="" line=""
   if [ "$res" -eq 124 ] || [ "$res" -eq 137 ]; then
     verdict=timeout
