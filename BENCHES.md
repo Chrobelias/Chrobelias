@@ -94,7 +94,7 @@ container writes its output to the mounted subdirectories (`results`, `stats`,
    docker run --rm \
      -v "$PWD/results-smoke:/Chrobelias/results-smoke" \
      -v "$PWD/stats-smoke:/Chrobelias/stats" \
-     $IMG /Chrobelias/smoke-test.sh
+     $IMG /Chrobelias/smoke-test.sh  # last line expected: smoke test output is ok
    ls stats-smoke | wc -l          # expected: 26
    grep -l missing stats-smoke/*   # expected: no output
    ```
