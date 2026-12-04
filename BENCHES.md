@@ -205,7 +205,11 @@ docker run --rm -v "$PWD/results:/Chrobelias/results" $IMG ./scripts/check-model
   not finish, e.g. it exceeded the memory limit), `not-sat` (the rerun gave no
   sat answer, e.g. a timeout), `unchecked` (Z3 gave no answer in time).
 * `check-models.sh` uses Chrobelias's own `--check-model` on every sat answer
-  of every set; there must be no `FAILED` line.
+  of every set, FullStrInt included; there must be no `FAILED` line. With
+  1.2.4 it reports `FAILED` models on FullStrInt (restoreIpAddresses,
+  validWordAbbreviation): the sat answers are correct, but the printed models
+  lose leading zeros of digit strings. This is fixed by
+  [#300](https://github.com/Chrobelias/Chrobelias/pull/300).
 
 ### 5.5 Statistics of the Benchmark Sets
 
