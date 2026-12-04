@@ -358,7 +358,8 @@ solvers (`bin/cvc5`, `bin/ostrich2`, `bin/z3`, `bin/z3-noodler`,
 **Building from source.** `chrobelias-1.2.4-src.tar.gz` contains the OCaml
 source (`lib/`: the solver, `bin/chro.ml`: the command-line tool, `tests/`:
 the cram tests). It builds with OCaml 5.3 and opam (network access is needed
-for the opam packages):
+for the opam packages). The dependencies include the `z3` package, which
+builds Z3 from source and needs a C++ compiler, Python 3 and GMP:
 
 ```bash
 opam switch create 5.3.0+flambda --packages=ocaml-variants.5.3.0+options,ocaml-option-flambda --yes
