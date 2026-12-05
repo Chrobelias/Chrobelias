@@ -94,7 +94,7 @@ container writes its output to the mounted subdirectories (`results`, `stats`,
    docker run --rm \
      -v "$PWD/results-smoke:/Chrobelias/results-smoke" \
      -v "$PWD/stats-smoke:/Chrobelias/stats" \
-     $IMG /Chrobelias/smoke-test.sh
+     $IMG /Chrobelias/smoke-test.sh  # last line expected: smoke test output is ok
    ls stats-smoke | wc -l          # expected: 26
    grep -l missing stats-smoke/*   # expected: no output
    ```
@@ -205,7 +205,11 @@ docker run --rm -v "$PWD/results:/Chrobelias/results" $IMG ./scripts/check-model
   not finish, e.g. it exceeded the memory limit), `not-sat` (the rerun gave no
   sat answer, e.g. a timeout), `unchecked` (Z3 gave no answer in time).
 * `check-models.sh` uses Chrobelias's own `--check-model` on every sat answer
-  of every set; there must be no `FAILED` line.
+  of every set, FullStrInt included; there must be no `FAILED` line. With
+  1.2.4 it reports `FAILED` models on FullStrInt (restoreIpAddresses,
+  validWordAbbreviation): the sat answers are correct, but the printed models
+  lose leading zeros of digit strings. This is fixed by
+  [#300](https://github.com/Chrobelias/Chrobelias/pull/300).
 
 ### 5.5 Statistics of the Benchmark Sets
 
@@ -358,10 +362,12 @@ solvers (`bin/cvc5`, `bin/ostrich2`, `bin/z3`, `bin/z3-noodler`,
 **Building from source.** `chrobelias-1.2.4-src.tar.gz` contains the OCaml
 source (`lib/`: the solver, `bin/chro.ml`: the command-line tool, `tests/`:
 the cram tests). It builds with OCaml 5.3 and opam (network access is needed
-for the opam packages):
+for the opam packages). The dependencies include the `z3` package, which
+builds Z3 from source and needs a C++ compiler, Python 3 and GMP:
 
 ```bash
 opam switch create 5.3.0+flambda --packages=ocaml-variants.5.3.0+options,ocaml-option-flambda --yes
+opam install z3
 opam install . --deps-only --with-test
 opam exec -- dune build bin/chro.exe       # _build/default/bin/chro.exe
 opam exec -- dune runtest tests lib

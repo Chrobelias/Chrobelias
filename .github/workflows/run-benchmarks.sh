@@ -54,9 +54,15 @@ esac
 : "${RESULTS_DIR:=.}"
 mkdir -p "$RESULTS_DIR"
 # One logical CPU per physical core, so that no two runs share a physical core.
+ALLOWED=$(awk '/^Cpus_allowed_list/ {
+    n = split($2, r, ",")
+    for (i = 1; i <= n; i++) { k = split(r[i], b, "-"); for (c = b[1]; c <= b[k]; c++) print c }
+  }' /proc/self/status 2>/dev/null | tr '\n' ' ')
+[ -n "$ALLOWED" ] || ALLOWED=$(seq 0 $(($(nproc) - 1)) | tr '\n' ' ')
 PCPUS=$(lscpu -p=CPU,CORE,SOCKET 2>/dev/null | grep -v '^#' |
-  awk -F, '!seen[$3 "," $2]++ { print $1 }' | tr '\n' ' ')
-[ -n "$PCPUS" ] || PCPUS=$(seq 0 $(($(nproc) - 1)) | tr '\n' ' ')
+  awk -F, -v a="$ALLOWED" 'BEGIN { n = split(a, x, " "); for (i = 1; i <= n; i++) ok[x[i]] = 1 }
+    ok[$1] && !seen[$3 "," $2]++ { print $1 }' | tr '\n' ' ')
+[ -n "$PCPUS" ] || PCPUS=$ALLOWED
 NPHYS=$(wc -w <<<"$PCPUS")
 : "${JOBS:=$((NPHYS / (CORES_PER_RUN > 0 ? CORES_PER_RUN : 1)))}"
 [ "$JOBS" -ge 1 ] || JOBS=1
@@ -88,14 +94,13 @@ run_one() {
   fi
   local t0 t1
   t0=$(date +%s.%N)
-  set -m
   (
     if [ "$MEM_PER_RUN" -gt 0 ] && ! [[ "$cmd" =~ $NO_VMEM_LIMIT ]]; then
       ulimit -v $((MEM_PER_RUN * 1024))
     fi
     local timecmd=()
     [ -x /usr/bin/time ] && timecmd=(/usr/bin/time -q -o "$tfile" -f '%U %S %M')
-    exec $pin "${timecmd[@]}" \
+    exec setsid $pin "${timecmd[@]}" \
       timeout -k 2 -s SIGINT "$timeout" "$cmd" "${xmx[@]}" "${flags[@]}" "$i"
   ) >"$tmp" 2>&1 &
   local pid=$!
@@ -103,7 +108,6 @@ run_one() {
   local res=$?
   t1=$(date +%s.%N)
   kill -9 -"$pid" 2>/dev/null
-  set +m
   local verdict stage="" line=""
   if [ "$res" -eq 124 ] || [ "$res" -eq 137 ]; then
     verdict=timeout

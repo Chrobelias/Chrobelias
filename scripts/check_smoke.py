@@ -2,6 +2,7 @@
 """Check the output of smoke-test.sh and make_tables.py (see BENCHES.md).
 
     python3 scripts/check_smoke.py RESULTS_DIR STATS_DIR TABLES_DIR
+    python3 scripts/check_smoke.py --verdicts RESULTS_DIR
 
 Prints every failure and exits with 1 if there is any.  bench.sh always exits
 with 0 and records a solver that crashes as "unknown", so the exit codes of the
@@ -12,6 +13,7 @@ import collections
 import csv
 import glob
 import os
+import re
 import sys
 
 # 3 eia families * 2 solvers + 4 slia families * 5 solvers, see bench.sh.
@@ -58,6 +60,33 @@ def check_launches(results_dir):
                     yield '%s: %s could not run %s (exit %s)' % (path, cols[0], cols[2], cols[8])
 
 
+def expected_status(path):
+    try:
+        with open(path) as fh:
+            m = re.search(r':status\s+(sat|unsat)\b', fh.read())
+    except OSError:
+        return None
+    return m and m.group(1)
+
+
+def check_verdicts(results_dir):
+    decided = collections.Counter()
+    for path in glob.glob(os.path.join(results_dir, 'res-*.tsv')):
+        with open(path) as fh:
+            for line in fh:
+                cols = line.rstrip('\n').split('\t')
+                if len(cols) < 9:
+                    continue
+                solver, problem, verdict = cols[0], cols[2], cols[3]
+                decided[solver] += verdict in ('sat', 'unsat')
+                status = expected_status(problem)
+                if status and verdict in ('sat', 'unsat') and verdict != status:
+                    yield '%s answered %s on %s, expected %s' % (solver, verdict, problem, status)
+    for solver, n in sorted(decided.items()):
+        if n == 0:
+            yield '%s gave no sat or unsat answer' % solver
+
+
 def check_table_files(tables_dir):
     for name in TABLE_FILES:
         path = os.path.join(tables_dir, name)
@@ -84,11 +113,15 @@ def check_summary(tables_dir):
 
 
 def main(argv):
-    if len(argv) != 3:
+    if len(argv) == 2 and argv[0] == '--verdicts':
+        failures = [*check_launches(argv[1]), *check_verdicts(argv[1])]
+    elif len(argv) == 3:
+        results_dir, stats_dir, tables_dir = argv
+        failures = [*check_stats(stats_dir), *check_launches(results_dir),
+                    *check_verdicts(results_dir), *check_table_files(tables_dir),
+                    *check_summary(tables_dir)]
+    else:
         sys.exit(__doc__)
-    results_dir, stats_dir, tables_dir = argv
-    failures = [*check_stats(stats_dir), *check_launches(results_dir),
-                *check_table_files(tables_dir), *check_summary(tables_dir)]
     for failure in failures:
         print('FAILED:', failure)
     if failures:
